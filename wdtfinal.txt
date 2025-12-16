@@ -1,0 +1,428 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Human Emotions Visualizer</title>
+  <style>
+    :root{
+      --bg:#f6f7fb;
+      --card:#ffffff;
+      --accent:#4a90e2;
+      --muted:#6b7280;
+      font-family: Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+    }
+    html,body{height:100%;margin:0;background:linear-gradient(180deg,var(--bg),#eef2ff);}
+    .wrap{max-width:980px;margin:28px auto;padding:20px;display:grid;grid-template-columns:420px 1fr;gap:20px;align-items:start;}
+    .card{background:var(--card);border-radius:12px;padding:18px;box-shadow:0 6px 24px rgba(31,41,55,0.06);}
+    header{display:flex;gap:12px;align-items:center;margin-bottom:12px}
+    header h1{font-size:20px;margin:0}
+    .controls{display:flex;flex-direction:column;gap:12px}
+    label{font-size:13px;color:var(--muted);display:block;margin-bottom:6px}
+    select,input[type="range"]{width:100%;padding:8px;border-radius:8px;border:1px solid #e6e9ef;background:#fff}
+    .row{display:flex;gap:8px;align-items:center}
+    .row > *{flex:1}
+    canvas{display:block;border-radius:12px;background:linear-gradient(180deg,#fff,#f8fbff);box-shadow:inset 0 1px 0 rgba(255,255,255,0.6)}
+    .stats{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:12px}
+    .bar{display:flex;align-items:center;gap:8px}
+    .bar .label{width:68px;font-size:13px;color:var(--muted)}
+    .bar .track{flex:1;height:12px;border-radius:8px;background:#eef2ff;overflow:hidden}
+    .bar .fill{height:100%;border-radius:8px;background:linear-gradient(90deg,var(--accent),#7ed0ff);width:0%}
+    .footer{font-size:12px;color:var(--muted);margin-top:12px}
+    .controls .tiny{font-size:12px;color:var(--muted);display:flex;justify-content:space-between}
+    .preview{display:flex;flex-direction:column;gap:12px;align-items:center}
+    .big-canvas{width:380px;height:380px}
+    .small-canvas{width:140px;height:140px}
+    .center{display:flex;align-items:center;justify-content:center}
+    button{background:var(--accent);color:#fff;border:none;padding:8px 12px;border-radius:8px;cursor:pointer}
+    footer{grid-column:1/-1;text-align:center;color:var(--muted);font-size:12px;margin-top:14px}
+    @media (max-width:900px){
+      .wrap{grid-template-columns:1fr; padding:14px}
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <div class="card">
+      <header>
+        <div>
+          <h1>Human Emotions Visualizer</h1>
+          <div style="font-size:13px;color:var(--muted)">Interactive face + emotion bars — perfect for a web project demo</div>
+        </div>
+      </header>
+
+      <div class="controls" role="region" aria-label="Controls">
+        <div>
+          <label for="emotion">Choose emotion</label>
+          <select id="emotion" aria-label="Select emotion">
+            <option value="neutral">Neutral</option>
+            <option value="happy">Happy</option>
+            <option value="sad">Sad</option>
+            <option value="angry">Angry</option>
+            <option value="surprised">Surprised</option>
+            <option value="fear">Fear</option>
+            <option value="disgust">Disgust</option>
+          </select>
+        </div>
+
+        <div>
+          <div class="tiny"><label for="intensity">Intensity</label><div id="intensityVal">0.8</div></div>
+          <input id="intensity" type="range" min="0" max="1" step="0.01" value="0.8" aria-label="Intensity slider">
+        </div>
+
+        <div>
+          <div class="tiny"><label for="valence">Valence (negative → positive)</label><div id="valenceVal">0.5</div></div>
+          <input id="valence" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Valence slider">
+        </div>
+
+        <div>
+          <div class="tiny"><label for="arousal">Arousal (calm → activated)</label><div id="arousalVal">0.5</div></div>
+          <input id="arousal" type="range" min="0" max="1" step="0.01" value="0.5" aria-label="Arousal slider">
+        </div>
+
+        <div class="row" style="margin-top:6px">
+          <button id="randomize">Randomize</button>
+          <button id="reset" style="background:#e5e7eb;color:#111">Reset</button>
+        </div>
+
+        <div class="footer">
+          Tip: use sliders to tweak expression. Click Randomize to explore mixes.
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="preview">
+        <canvas id="face" class="big-canvas" width="760" height="760" aria-label="Emotion face canvas"></canvas>
+
+        <div style="width:100%;max-width:640px">
+          <div style="display:flex;justify-content:space-between;align-items:center">
+            <div style="font-weight:600">Emotion intensities</div>
+            <div style="font-size:12px;color:var(--muted)">Normalized 0 → 1</div>
+          </div>
+
+          <div class="stats" id="bars">
+            <!-- Bars generated by JS -->
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <footer>
+      Built with canvas and vanilla JS — customize for your project. Good luck! 🙂
+    </footer>
+  </div>
+
+  <script>
+    /* ---------- Utilities ---------- */
+    const clamp = (v,a,b) => Math.max(a,Math.min(b,v));
+    const lerp = (a,b,t) => a + (b-a)*t;
+    function ease(t){ return 1 - Math.pow(1-t,3); }
+
+    /* ---------- DOM ---------- */
+    const emotionSel = document.getElementById('emotion');
+    const intensity = document.getElementById('intensity');
+    const valence = document.getElementById('valence');
+    const arousal = document.getElementById('arousal');
+    const intensityVal = document.getElementById('intensityVal');
+    const valenceVal = document.getElementById('valenceVal');
+    const arousalVal = document.getElementById('arousalVal');
+    const randomBtn = document.getElementById('randomize');
+    const resetBtn = document.getElementById('reset');
+    const faceCanvas = document.getElementById('face');
+    const ctx = faceCanvas.getContext('2d', { alpha: false });
+    const barsRoot = document.getElementById('bars');
+
+    /* ---------- Emotions baseline (valence, arousal, color) ---------- */
+    const EMOTIONS = {
+      neutral:    { v:0.5, a:0.5, color:'#cfd8ff' },
+      happy:      { v:0.9, a:0.7, color:'#ffe29a' },
+      sad:        { v:0.15, a:0.35, color:'#cfe0ff' },
+      angry:      { v:0.2, a:0.8, color:'#ffd1d1' },
+      surprised:  { v:0.6, a:0.95, color:'#fff3cf' },
+      fear:       { v:0.25, a:0.9, color:'#e8e6ff' },
+      disgust:    { v:0.25, a:0.45, color:'#e6ffe7' }
+    };
+
+    const EMO_KEYS = Object.keys(EMOTIONS);
+
+    /* ---------- Bar UI ---------- */
+    function createBars(){
+      barsRoot.innerHTML = '';
+      EMO_KEYS.forEach(k=>{
+        const div = document.createElement('div');
+        div.className='bar card-like';
+        div.style.padding='6px';
+        div.innerHTML=`
+          <div class="label">${k}</div>
+          <div class="track" aria-hidden="true"><div class="fill" id="bar-${k}"></div></div>
+        `;
+        barsRoot.appendChild(div);
+      });
+    }
+    createBars();
+
+    /* ---------- Face drawing ---------- */
+    // Canvas internal coordinates scale for crisp drawing
+    const W = 760, H = 760;
+    const scale = faceCanvas.width / W;
+
+    let state = {
+      target: { emotion: 'happy', intensity: 0.8, valence: 0.7, arousal: 0.7 },
+      current: { emotion: 'happy', intensity: 0.8, valence: 0.7, arousal: 0.7 }
+    };
+
+    function setTargetFromControls(){
+      const e = emotionSel.value;
+      const it = parseFloat(intensity.value);
+      const va = parseFloat(valence.value);
+      const ar = parseFloat(arousal.value);
+      state.target.emotion = e;
+      state.target.intensity = it;
+      // combine slider valence with emotion baseline for subtlety
+      state.target.valence = lerp(EMOTIONS[e].v, va, 0.6);
+      state.target.arousal = lerp(EMOTIONS[e].a, ar, 0.6);
+      intensityVal.textContent = it.toFixed(2);
+      valenceVal.textContent = va.toFixed(2);
+      arousalVal.textContent = ar.toFixed(2);
+    }
+
+    // Smoothly interpolate current -> target
+    function stepState(dt=1/60){
+      const cur = state.current, tar = state.target;
+      const alpha = clamp(1 - Math.pow(0.01, dt*60), 0.02, 0.4); // smoothing factor
+      cur.intensity = lerp(cur.intensity, tar.intensity, alpha);
+      cur.valence = lerp(cur.valence, tar.valence, alpha);
+      cur.arousal = lerp(cur.arousal, tar.arousal, alpha);
+      // emotion string used for bar coloring; keep last target
+      cur.emotion = tar.emotion;
+    }
+
+    function drawFace(){
+      // background color depends on emotion valence/arousal
+      const c = EMOTIONS[state.current.emotion].color;
+      ctx.fillStyle = c;
+      ctx.fillRect(0,0,W,H);
+
+      // center circle (head)
+      const cx = W/2, cy = H/2 - 30, r = 230;
+      // head gradient
+      const g = ctx.createLinearGradient(cx,cy-r,cx,cy+r);
+      g.addColorStop(0,'#ffffff');
+      g.addColorStop(1,'#f3f6ff');
+      ctx.fillStyle = g;
+      roundCircle(ctx, cx, cy, r);
+      ctx.fill();
+
+      // compute facial parameters from valence/arousal/intensity
+      const val = state.current.valence;   // 0..1
+      const aro = state.current.arousal;  // 0..1
+      const itn = state.current.intensity; // 0..1
+
+      // eyes positions
+      const eyeY = cy - 50 - (aro-0.5)*18;
+      const eyeSep = 120 + (1-val)*20;
+      const eyeR = 18 + (1-aro)*6 * (1 - 0.7*itn);
+      drawEye(cx - eyeSep, eyeY, eyeR, val, aro, itn);
+      drawEye(cx + eyeSep, eyeY, eyeR, val, aro, itn);
+
+      // eyebrows (shape determined by valence & arousal)
+      drawBrow(cx - eyeSep, eyeY - 36, val, aro, -1);
+      drawBrow(cx + eyeSep, eyeY - 36, val, aro, 1);
+
+      // nose - small triangle / shadow
+      drawNose(cx, cy - 10);
+
+      // mouth based on valence/intensity - cubic bezier
+      drawMouth(cx, cy + 80, val, itn, aro);
+
+      // small cheeks for happy
+      if(val > 0.6 && itn > 0.25){
+        const alpha = (val-0.6) * itn * 1.6;
+        ctx.fillStyle = `rgba(255,120,100,${alpha})`;
+        ctx.beginPath(); ctx.ellipse(cx-100, cy+60, 26,14,0,0,Math.PI*2); ctx.fill();
+        ctx.beginPath(); ctx.ellipse(cx+100, cy+60, 26,14,0,0,Math.PI*2); ctx.fill();
+      }
+
+      // subtle shine on head
+      ctx.fillStyle = 'rgba(255,255,255,0.35)';
+      roundCircle(ctx, cx - 80, cy - 150, 55);
+      ctx.fill();
+
+      // small label
+      ctx.fillStyle = "#0f172a";
+      ctx.font = "22px system-ui, Arial";
+      ctx.textAlign = "center";
+      ctx.fillText(`${capitalize(state.current.emotion)} — intensity ${state.current.intensity.toFixed(2)}`, cx, H - 40);
+    }
+
+    function drawEye(x,y,r,val,aro,itn){
+      // eye white
+      ctx.beginPath(); ctx.ellipse(x,y,r*1.6,r,0,0,Math.PI*2); ctx.fillStyle='#fff'; ctx.fill();
+      // iris depends on valence (bigger when positive)
+      const irisR = r*0.9 * lerp(0.8,1.15, val);
+      ctx.beginPath(); ctx.ellipse(x, y, irisR, irisR*0.9, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#3b82f6'; ctx.fill();
+      // pupil - size depends on arousal
+      const pupilR = irisR*lerp(0.28,0.16,aro);
+      ctx.beginPath(); ctx.ellipse(x, y, pupilR, pupilR, 0, 0, Math.PI*2);
+      ctx.fillStyle = '#07103a'; ctx.fill();
+      // highlight
+      ctx.beginPath(); ctx.ellipse(x - pupilR*0.6, y - pupilR*0.8, pupilR*0.6, pupilR*0.4, 0, 0, Math.PI*2);
+      ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.fill();
+      // slight eyelid line when sadness/anger
+      const lid = clamp((0.45 - val) * 2 + (itn*0.2), 0, 0.9);
+      if(lid > 0.02){
+        ctx.strokeStyle = `rgba(12,18,38,${0.6*lid})`;
+        ctx.lineWidth = Math.max(1, 6*lid);
+        roundStrokeArc(ctx, x, y - r*0.2, r*1.6, -Math.PI*0.8, -Math.PI*0.2);
+      }
+    }
+
+    function drawBrow(x,y,val,aro,side){
+      // side = -1 (left) or +1 (right)
+      const lift = (val-0.5)*40; // positive lifts brow up
+      const furrow = (1 - val) * 40 * (aro*1.2); // negative val furrow
+      const tilt = side * (furrow - lift) * 0.12;
+      ctx.beginPath();
+      ctx.strokeStyle = '#111827';
+      ctx.lineWidth = 8;
+      ctx.lineCap = 'round';
+      ctx.moveTo(x - 70*side, y + lift*0.06);
+      ctx.quadraticCurveTo(x, y + tilt - furrow*0.03, x + 70*side, y - lift*0.02);
+      ctx.stroke();
+    }
+
+    function drawNose(x,y){
+      ctx.beginPath();
+      ctx.fillStyle = 'rgba(15,23,42,0.06)';
+      ctx.moveTo(x-8,y);
+      ctx.quadraticCurveTo(x,y+26,x+8,y);
+      ctx.fill();
+    }
+
+    function drawMouth(x,y,val,intensity,aro){
+      // val -> smile vs frown. intensity -> depth. aro -> openness
+      const smile = (val - 0.5) * 2; // -1..1
+      const open = clamp((aro - 0.4) * 1.6 * intensity, 0, 1);
+      const width = 180 + intensity*80;
+      const up = smile * (60 + intensity*100);
+      const depth = 20 + intensity*60;
+      // control points
+      const leftX = x - width/2, rightX = x + width/2;
+      const cpLX = leftX + width*0.25, cpRX = rightX - width*0.25;
+      const topY = y + up* -0.8;
+      const botY = topY + depth + open*70;
+      // lip fill
+      ctx.beginPath();
+      ctx.moveTo(leftX, topY);
+      ctx.bezierCurveTo(cpLX, topY - up*0.08, cpRX, topY - up*0.08, rightX, topY);
+      ctx.bezierCurveTo(cpRX, botY, cpLX, botY, leftX, topY);
+      ctx.fillStyle = `rgba(200,70,90,${0.85 * clamp(intensity,0.15,1)})`;
+      ctx.fill();
+      // mouth inner shadow (open)
+      if(open > 0.02){
+        ctx.beginPath();
+        ctx.ellipse(x, topY + (botY-topY)*0.55, width*0.32, (botY-topY)*0.45, 0, 0, Math.PI*2);
+        ctx.fillStyle = `rgba(30,10,20,${0.35+0.35*open})`;
+        ctx.fill();
+      }
+      // top lip stroke
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = 'rgba(20,12,28,0.25)';
+      ctx.beginPath();
+      ctx.moveTo(leftX, topY);
+      ctx.bezierCurveTo(cpLX, topY - up*0.08, cpRX, topY - up*0.08, rightX, topY);
+      ctx.stroke();
+    }
+
+    /* ---------- small helper drawing functions ---------- */
+    function roundCircle(ctx, x,y,r){ ctx.beginPath(); ctx.arc(x,y,r,0,Math.PI*2); }
+    function roundStrokeArc(ctx, x,y,r,a1,a2){ ctx.beginPath(); ctx.arc(x,y,r,a1,a2); ctx.stroke(); }
+    function capitalize(s){ return s[0].toUpperCase()+s.slice(1); }
+
+    /* ---------- Animation loop ---------- */
+    let last = performance.now();
+    (function loop(now){
+      const dt = Math.min(0.05, (now - last)/1000);
+      last = now;
+      stepState(dt);
+      drawFace();
+      updateBars();
+      requestAnimationFrame(loop);
+    })(last);
+
+    /* ---------- Bars update ---------- */
+    function updateBars(){
+      // compute normalized intensities based on distance from current valence/arousal
+      const curV = state.current.valence, curA = state.current.arousal, curIt = state.current.intensity;
+      EMO_KEYS.forEach(k=>{
+        const baseline = EMOTIONS[k];
+        const dist = Math.hypot(baseline.v - curV, baseline.a - curA);
+        // inverse distance to intensity
+        const score = clamp(1 - (dist*1.3), 0, 1) * curIt;
+        const el = document.getElementById(`bar-${k}`);
+        if(el) el.style.width = (score*100).toFixed(1) + '%';
+      });
+    }
+
+    /* ---------- Events ---------- */
+    // update target whenever controls changed
+    [emotionSel, intensity, valence, arousal].forEach(el=>{
+      el.addEventListener('input', ()=>{
+        setTargetFromControls();
+      });
+    });
+
+    randomBtn.addEventListener('click', ()=>{
+      // random emotion + sliders
+      const e = EMO_KEYS[Math.floor(Math.random()*EMO_KEYS.length)];
+      const it = +(Math.random()*0.6 + 0.2).toFixed(2);
+      const va = +(Math.random()*1).toFixed(2);
+      const ar = +(Math.random()*1).toFixed(2);
+      emotionSel.value = e;
+      intensity.value = it;
+      valence.value = va;
+      arousal.value = ar;
+      setTargetFromControls();
+    });
+
+    resetBtn.addEventListener('click', ()=>{
+      emotionSel.value = 'neutral';
+      intensity.value = 0.5;
+      valence.value = 0.5;
+      arousal.value = 0.5;
+      setTargetFromControls();
+    });
+
+    // init
+    function init(){
+      // set initial target from initial controls
+      setTargetFromControls();
+      // set canvas scaling for high DPI
+      const dpr = window.devicePixelRatio || 1;
+      faceCanvas.width = W * dpr;
+      faceCanvas.height = H * dpr;
+      faceCanvas.style.width = W/2 + "px";
+      faceCanvas.style.height = H/2 + "px";
+      ctx.scale(dpr, dpr);
+      // create accessible bars aria
+      EMO_KEYS.forEach(k=>{
+        const el = document.getElementById(`bar-${k}`);
+        if(el) el.setAttribute('role','progressbar');
+      });
+    }
+    init();
+
+    // keyboard accessibility: left/right change emotion
+    window.addEventListener('keydown', (e)=>{
+      if(e.key === 'ArrowRight' || e.key === 'ArrowLeft'){
+        let i = EMO_KEYS.indexOf(emotionSel.value);
+        i = (i + (e.key === 'ArrowRight' ? 1 : -1) + EMO_KEYS.length) % EMO_KEYS.length;
+        emotionSel.value = EMO_KEYS[i];
+        setTargetFromControls();
+      }
+    });
+  </script>
+</body>
+</html>
